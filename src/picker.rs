@@ -265,6 +265,10 @@ fn draw(
         widest.unwrap_or(0).clamp(1, max)
     };
     let (names, details) = (width(|a| &a.name, 36), width(|a| &a.detail, 40));
+    let methods = rows
+        .iter()
+        .map(|(g, r)| g.service.method(&r.account).width());
+    let methods = methods.max().unwrap_or(0).clamp(1, 20);
     let services = rows.iter().map(|(g, _)| g.service.name.width()).max();
     let services = services.unwrap_or(0);
     let mut lines: Vec<Line> = rows
@@ -274,7 +278,8 @@ fn draw(
             let color = match a.state {
                 State::Unknown => Color::DarkGray,
                 State::LoginRequired => Color::Yellow,
-                State::LoggedIn | State::Active => Color::Green,
+                State::LoggedIn => Color::LightBlue,
+                State::Active => Color::Green,
             };
             let state = match (r.pending, a.state) {
                 (true, State::Unknown) => Span::styled(spinner, DIM),
@@ -286,6 +291,7 @@ fn draw(
                 Span::styled(pad(&g.service.name, services), Style::new().fg(Color::Cyan)),
                 Span::raw(pad(name, names)),
                 Span::styled(pad(&a.detail, details), DIM),
+                Span::raw(pad(g.service.method(a), methods)),
                 state,
             ])
         })

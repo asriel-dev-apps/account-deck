@@ -79,7 +79,7 @@ fn pick(filter: String) -> Result<()> {
             Some(Choice::Account(service, account)) => {
                 break Some(if account.kind == "key" {
                     Job::Say(format!(
-                        "{} uses an access key. No login needed.",
+                        "{} uses a stored key. No login needed.",
                         account.name
                     ))
                 } else {
@@ -227,7 +227,11 @@ fn print_accounts() -> Result<()> {
                 let a = &row.account;
                 let name = if a.name.is_empty() { "-" } else { &a.name };
                 let state = state_text(a.state);
-                println!("{}\t{name}\t{}\t{state}", group.service.name, a.detail);
+                let method = group.service.method(a);
+                println!(
+                    "{}\t{name}\t{}\t{method}\t{state}",
+                    group.service.name, a.detail
+                );
             }
         }
     }

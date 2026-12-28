@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,8 @@ pub struct Service {
     pub remove: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub methods: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub add: Vec<Action>,
 }
@@ -132,6 +134,7 @@ pub fn add(name: &str, login: &str, check: Option<&str>) -> Result<PathBuf> {
         rename: None,
         remove: None,
         disabled: false,
+        methods: BTreeMap::new(),
         add: vec![],
     };
     let entry = toml::to_string(&File {
@@ -243,6 +246,10 @@ impl Service {
         }
     }
 
+    pub fn method<'a>(&'a self, account: &'a Account) -> &'a str {
+        self.methods.get(&account.kind).unwrap_or(&account.kind)
+    }
+
     pub fn needs_check(&self, account: &Account) -> bool {
         self.check.is_some() && account.state == State::Unknown
     }
@@ -259,9 +266,16 @@ impl Service {
         } else {
             State::LoginRequired
         };
-        let line = clean(out.lines().next().unwrap_or_default());
+        let mut cols = out
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .split('\t')
+            .map(clean);
+        let line = cols.next().unwrap_or_default();
         if self.list.is_none() {
             account.name = if ok { line } else { String::new() };
+            account.kind = cols.next().filter(|_| ok).unwrap_or_default();
         } else if !line.is_empty() {
             account.detail = line;
         }
@@ -308,6 +322,7 @@ mod tests {
             rename: None,
             remove: None,
             disabled: false,
+            methods: BTreeMap::new(),
             add: vec![],
         }
     }
@@ -354,6 +369,19 @@ mod tests {
         assert_eq!((ok.name.as_str(), ok.state), ("me", State::LoggedIn));
         let bad = service("x", None, Some("echo oops; exit 1")).checked(Account::default());
         assert_eq!((bad.name.as_str(), bad.state), ("", State::LoginRequired));
+    }
+
+    #[test]
+    fn method_comes_from_the_kind_or_its_label() {
+        let mut s = service("x", None, Some("printf 'me\\tChatGPT'"));
+        s.methods.insert("sso".into(), "SSO".into());
+        let got = s.checked(Account::default());
+        assert_eq!((got.name.as_str(), s.method(&got)), ("me", "ChatGPT"));
+        let sso = Account {
+            kind: "sso".into(),
+            ..Account::default()
+        };
+        assert_eq!(s.method(&sso), "SSO");
     }
 
     #[test]

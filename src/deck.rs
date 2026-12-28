@@ -139,6 +139,9 @@ impl Deck {
                             if account.name.is_empty() {
                                 account.name = known.name.clone();
                             }
+                            if group.service.list.is_none() {
+                                account.kind = known.kind.clone();
+                            }
                             if account.detail.is_empty() {
                                 account.detail = known.detail.clone();
                             }
@@ -264,6 +267,7 @@ mod tests {
             rename: None,
             remove: Some("true".into()),
             disabled: false,
+            methods: Default::default(),
             add: vec![],
         }
     }

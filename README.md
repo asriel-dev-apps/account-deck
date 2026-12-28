@@ -48,6 +48,6 @@ acct add Netlify 'netlify login' 'netlify api getCurrentUser >/dev/null'
 
 Services are saved in `~/.config/acct/services.toml`. A service with the same name as a built-in one replaces it, and `disabled = true` hides a service.
 
-For several accounts, set `list` in `~/.config/acct/services.toml` to a shell command that prints one account per line as tab-separated name, detail, state (`active`, `ok`, `login`, or empty), and kind.
+For several accounts, set `list` in `~/.config/acct/services.toml` to a shell command that prints one account per line as tab-separated name, detail, state (`active`, `ok`, `login`, or empty), and kind. `methods` maps each kind to the sign-in method shown in the list.
 
 Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. `add`, `rename` and `remove` define the actions in the last row. See `src/services.toml` for examples.

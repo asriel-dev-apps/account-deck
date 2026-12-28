@@ -1,6 +1,7 @@
 [[service]]
 name = "AWS"
 cli = "aws"
+methods = { "" = "aws login", sso = "SSO", key = "access key" }
 list = '''
 awk '
   function flush() { if (p != "") print p "\t" d "\t\t" k; p = d = ""; k = "key" }
@@ -41,7 +42,8 @@ run = 'aws configure --profile "$NAME"'
 [[service]]
 name = "GCP"
 cli = "gcloud"
-list = "gcloud auth list --format='value(account)'"
+methods = { "" = "browser", key = "service account" }
+list = '''gcloud auth list --format='value(account)' | awk '{ print $1 "\t\t\t" ($1 ~ /gserviceaccount\.com$/ ? "key" : "") }' '''
 check = '''
 for f in "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}"/configurations/config_*; do
   if grep -qxF "account = $ACCOUNT" "$f"; then sed -n 's/^project = //p' "$f"; fi
@@ -55,8 +57,9 @@ add = [{ run = "gcloud auth login --no-activate" }]
 [[service]]
 name = "GitHub"
 cli = "gh"
+methods = { "" = "browser" }
 list = '''
-gh auth status --json hosts --jq '.hosts[][] | [.login, .host, (if .state != "success" then "login" elif .active then "active" else "ok" end)] | @tsv'
+gh auth status --json hosts --jq '.hosts[][] | [.login, .host, (if .state != "success" then "login" elif .active then "active" else "ok" end), (if .tokenSource | test("TOKEN") then .tokenSource else "" end)] | @tsv'
 '''
 login = 'gh auth login --hostname "${DETAIL:-github.com}" --web'
 switch = 'gh auth switch --hostname "$DETAIL" --user "$ACCOUNT"'
@@ -66,6 +69,7 @@ add = [{ run = "gh auth login --hostname github.com --web" }]
 [[service]]
 name = "Azure"
 cli = "az"
+methods = { "" = "browser" }
 list = "az account list --all --query '[].[name, id]' --output tsv"
 check = 'az account get-access-token --subscription "$DETAIL" >/dev/null'
 login = "az login"
@@ -75,6 +79,7 @@ add = [{ run = "az login" }]
 [[service]]
 name = "Firebase"
 cli = "firebase"
+methods = { "" = "browser" }
 list = '''firebase login:list | awk '/^Logged in as / { print $4 "\t\tactive" } /^ *- / { print $2 "\t\tok" }' '''
 login = "firebase login --reauth"
 switch = 'firebase login:use "$ACCOUNT"'
@@ -84,6 +89,7 @@ add = [{ run = "firebase login:add" }]
 [[service]]
 name = "Cloudflare"
 cli = "wrangler"
+methods = { "" = "browser" }
 check = "wrangler whoami --json >/dev/null"
 login = "wrangler login"
 remove = "wrangler logout"
@@ -91,6 +97,7 @@ remove = "wrangler logout"
 [[service]]
 name = "Vercel"
 cli = "vercel"
+methods = { "" = "browser" }
 check = "vercel whoami"
 login = "vercel login"
 remove = "vercel logout"
@@ -98,6 +105,7 @@ remove = "vercel logout"
 [[service]]
 name = "GitLab"
 cli = "glab"
+methods = { "" = "browser or token" }
 check = "glab auth status >/dev/null"
 login = "glab auth login"
 remove = "glab auth logout"
@@ -105,6 +113,7 @@ remove = "glab auth logout"
 [[service]]
 name = "Heroku"
 cli = "heroku"
+methods = { "" = "browser" }
 check = "heroku auth:whoami"
 login = "heroku login"
 remove = "heroku logout"
@@ -112,6 +121,7 @@ remove = "heroku logout"
 [[service]]
 name = "Fly.io"
 cli = "fly"
+methods = { "" = "browser" }
 check = "fly auth whoami"
 login = "fly auth login"
 remove = "fly auth logout"
@@ -119,13 +129,19 @@ remove = "fly auth logout"
 [[service]]
 name = "Claude"
 cli = "claude"
-check = "claude auth status >/dev/null"
+check = '''
+out=$(claude auth status --text) || exit 1
+printf '\t%s\n' "$(echo "$out" | sed -n 's/^API provider: //p; s/^Login method: //p' | head -1)"
+'''
 login = "claude auth login"
 remove = "claude auth logout"
 
 [[service]]
 name = "Codex"
 cli = "codex"
-check = "codex login status >/dev/null"
+check = '''
+out=$(codex login status 2>&1) || exit 1
+printf '\t%s\n' "$(echo "$out" | sed -n 's/^Logged in using //p' | head -1)"
+'''
 login = "codex login"
 remove = "codex logout"
