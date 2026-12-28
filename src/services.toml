@@ -20,6 +20,24 @@ echo "$out" | awk '{ u = $2; sub(/^.*[:\/]/, "", u); print $1 " " u }'
 '''
 login = '''aws ${KIND:+"$KIND"} login ${ACCOUNT:+--profile "$ACCOUNT"}'''
 
+rename = '"$ACCT" aws-profile rename "$ACCOUNT" "$NAME"'
+remove = '"$ACCT" aws-profile remove "$ACCOUNT"'
+
+[[service.add]]
+label = "Console sign-in (aws login)"
+ask = "Profile name"
+run = 'aws login --profile "$NAME"'
+
+[[service.add]]
+label = "IAM Identity Center (SSO)"
+ask = "Profile name"
+run = 'aws configure sso --profile "$NAME"'
+
+[[service.add]]
+label = "Access key"
+ask = "Profile name"
+run = 'aws configure --profile "$NAME"'
+
 [[service]]
 name = "GCP"
 cli = "gcloud"
@@ -31,6 +49,8 @@ done | sort -u | paste -sd ' ' -
 gcloud auth print-access-token "$ACCOUNT" >/dev/null
 '''
 login = '''gcloud auth login ${ACCOUNT:+"$ACCOUNT" --no-activate}'''
+remove = 'gcloud auth revoke "$ACCOUNT"'
+add = [{ run = "gcloud auth login --no-activate" }]
 
 [[service]]
 name = "GitHub"
@@ -40,6 +60,8 @@ gh auth status --json hosts --jq '.hosts[][] | [.login, .host, (if .state != "su
 '''
 login = 'gh auth login --hostname "${DETAIL:-github.com}" --web'
 switch = 'gh auth switch --hostname "$DETAIL" --user "$ACCOUNT"'
+remove = 'gh auth logout --hostname "$DETAIL" --user "$ACCOUNT"'
+add = [{ run = "gh auth login --hostname github.com --web" }]
 
 [[service]]
 name = "Azure"
@@ -48,6 +70,7 @@ list = "az account list --all --query '[].[name, id]' --output tsv"
 check = 'az account get-access-token --subscription "$DETAIL" >/dev/null'
 login = "az login"
 switch = 'az account set --subscription "$DETAIL"'
+add = [{ run = "az login" }]
 
 [[service]]
 name = "Firebase"
@@ -55,45 +78,54 @@ cli = "firebase"
 list = '''firebase login:list | awk '/^Logged in as / { print $4 "\t\tactive" } /^ *- / { print $2 "\t\tok" }' '''
 login = "firebase login --reauth"
 switch = 'firebase login:use "$ACCOUNT"'
+remove = 'firebase logout "$ACCOUNT"'
+add = [{ run = "firebase login:add" }]
 
 [[service]]
 name = "Cloudflare"
 cli = "wrangler"
 check = "wrangler whoami --json >/dev/null"
 login = "wrangler login"
+remove = "wrangler logout"
 
 [[service]]
 name = "Vercel"
 cli = "vercel"
 check = "vercel whoami"
 login = "vercel login"
+remove = "vercel logout"
 
 [[service]]
 name = "GitLab"
 cli = "glab"
 check = "glab auth status >/dev/null"
 login = "glab auth login"
+remove = "glab auth logout"
 
 [[service]]
 name = "Heroku"
 cli = "heroku"
 check = "heroku auth:whoami"
 login = "heroku login"
+remove = "heroku logout"
 
 [[service]]
 name = "Fly.io"
 cli = "fly"
 check = "fly auth whoami"
 login = "fly auth login"
+remove = "fly auth logout"
 
 [[service]]
 name = "Claude"
 cli = "claude"
 check = "claude auth status >/dev/null"
 login = "claude auth login"
+remove = "claude auth logout"
 
 [[service]]
 name = "Codex"
 cli = "codex"
 check = "codex login status >/dev/null"
 login = "codex login"
+remove = "codex logout"

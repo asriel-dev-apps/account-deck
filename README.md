@@ -22,6 +22,16 @@ cargo install --git https://github.com/asriel-dev-apps/account-deck.git
 | `acct add NAME LOGIN [CHECK]` | Add a service |
 | `acct -h` | Show help |
 
+## Manage accounts
+
+Pick `+ Add / rename / remove`, the last row in the list.
+
+- **Add**: choose a service, then sign in.
+- **Rename**: AWS profiles only.
+- **Remove**: removes the account from this computer. The cloud account itself is not deleted.
+
+Renaming or removing an AWS profile edits the files in `~/.aws` and saves a backup next to them.
+
 ## Services
 
 Built-in services appear only when their CLI is installed:
@@ -40,4 +50,4 @@ Services are saved in `~/.config/acct/services.toml`. A service with the same na
 
 For several accounts, set `list` in `~/.config/acct/services.toml` to a shell command that prints one account per line as tab-separated name, detail, state (`active`, `ok`, `login`, or empty), and kind.
 
-Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. See `src/services.toml` for examples.
+Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. `add`, `rename` and `remove` define the actions in the last row. See `src/services.toml` for examples.

@@ -20,8 +20,20 @@ pub struct Service {
     pub check: Option<String>,
     pub login: String,
     pub switch: Option<String>,
+    pub rename: Option<String>,
+    pub remove: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<Action>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub label: Option<String>,
+    pub ask: Option<String>,
+    pub run: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -117,7 +129,10 @@ pub fn add(name: &str, login: &str, check: Option<&str>) -> Result<PathBuf> {
         check: check.map(Into::into),
         login: login.into(),
         switch: None,
+        rename: None,
+        remove: None,
         disabled: false,
+        add: vec![],
     };
     let entry = toml::to_string(&File {
         service: vec![service],
@@ -253,18 +268,29 @@ impl Service {
         account
     }
 
-    pub fn uses_key(account: &Account) -> bool {
-        account.kind == "key"
-    }
-
-    pub fn run(&self, account: &Account) -> std::io::Error {
+    pub fn enter_script(&self, account: &Account) -> &str {
         let logged_in = matches!(account.state, State::LoggedIn | State::Active);
-        let script = match &self.switch {
+        match &self.switch {
             Some(switch) if logged_in => switch,
             _ => &self.login,
-        };
-        shell(&format!("PS4='$ '; set -x\n{script}"), account).exec()
+        }
     }
+}
+
+pub fn exec(script: &str, account: &Account, name: &str) -> Result<()> {
+    let error = shell(&format!("PS4='$ '; set -x\n{script}"), account)
+        .env("NAME", name)
+        .env("ACCT", std::env::current_exe()?)
+        .exec();
+    Err(error).context("cannot run the command")
+}
+
+pub fn valid_name(name: &str) -> Result<(), String> {
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "._-@+".contains(c);
+    if name.is_empty() || name.starts_with('-') || !name.chars().all(allowed) {
+        return Err("use letters, numbers and . _ - @ +".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -279,7 +305,10 @@ mod tests {
             check: check.map(Into::into),
             login: "true".into(),
             switch: None,
+            rename: None,
+            remove: None,
             disabled: false,
+            add: vec![],
         }
     }
 

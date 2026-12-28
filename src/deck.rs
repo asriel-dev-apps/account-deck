@@ -21,7 +21,15 @@ pub struct Group {
     pub rows: Vec<Row>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Scope {
+    All,
+    Rename,
+    Remove,
+}
+
 pub struct Deck {
+    pub scope: Scope,
     pub groups: Vec<Group>,
     pub filter: String,
     pub cursor: usize,
@@ -82,6 +90,7 @@ impl Deck {
             })
             .collect();
         Deck {
+            scope: Scope::All,
             groups,
             filter,
             cursor: 0,
@@ -98,6 +107,7 @@ impl Deck {
         self.groups
             .iter()
             .flat_map(|g| g.rows.iter().map(move |r| (g, r)))
+            .filter(|(g, r)| self.scope.covers(&g.service, &r.account))
             .filter(|(g, r)| {
                 let text = format!("{} {} {}", g.service.name, r.account.name, r.account.detail);
                 let text = text.to_lowercase();
@@ -113,6 +123,7 @@ impl Deck {
     }
 
     pub fn apply(&mut self, msg: Msg) {
+        let on_manage = self.moved && self.cursor == self.visible().len();
         let key = self.selected_key().filter(|_| self.moved);
         match msg {
             Msg::Listed(g, accounts) => {
@@ -150,7 +161,11 @@ impl Deck {
                 .iter()
                 .position(|(g, r)| g.service.name == k.0 && r.account.id == k.1)
         });
-        self.cursor = found.unwrap_or(self.cursor);
+        self.cursor = match found {
+            Some(i) => i,
+            None if on_manage => self.visible().len(),
+            None => self.cursor,
+        };
         self.clamp();
     }
 
@@ -160,8 +175,18 @@ impl Deck {
         self.clamp();
     }
 
+    pub fn len(&self) -> usize {
+        self.visible().len() + usize::from(self.scope == Scope::All)
+    }
+
+    pub fn show(&mut self, scope: Scope) {
+        self.scope = scope;
+        self.filter.clear();
+        (self.cursor, self.moved) = (0, false);
+    }
+
     pub fn clamp(&mut self) {
-        self.cursor = self.cursor.min(self.visible().len().saturating_sub(1));
+        self.cursor = self.cursor.min(self.len().saturating_sub(1));
     }
 
     pub fn pending(&self) -> bool {
@@ -197,6 +222,18 @@ impl Deck {
     }
 }
 
+impl Scope {
+    fn covers(self, service: &Service, account: &Account) -> bool {
+        let logged_in = matches!(account.state, State::LoggedIn | State::Active);
+        let exists = !account.id.is_empty() || logged_in;
+        match self {
+            Scope::All => true,
+            Scope::Rename => service.rename.is_some() && exists,
+            Scope::Remove => service.remove.is_some() && exists,
+        }
+    }
+}
+
 impl Group {
     pub fn pending(&self) -> bool {
         self.rows.iter().any(|r| r.pending)
@@ -224,7 +261,10 @@ mod tests {
             check: Some("true".into()),
             login: "true".into(),
             switch: None,
+            rename: None,
+            remove: Some("true".into()),
             disabled: false,
+            add: vec![],
         }
     }
 
@@ -300,6 +340,26 @@ mod tests {
         ));
         let (_, row) = d.visible()[d.cursor];
         assert_eq!(row.account, twin("y", State::LoginRequired));
+    }
+
+    #[test]
+    fn manage_row_stays_selected_while_rows_arrive() {
+        let mut d = deck();
+        d.move_by(99);
+        d.apply(Msg::Listed(
+            0,
+            vec![account("one", State::Active), account("two", State::Active)],
+        ));
+        assert_eq!(d.cursor, d.visible().len());
+    }
+
+    #[test]
+    fn only_real_accounts_can_be_removed() {
+        let mut d = deck();
+        d.show(Scope::Remove);
+        assert_eq!(d.visible().len(), 1);
+        d.show(Scope::Rename);
+        assert_eq!(d.len(), 0);
     }
 
     #[test]
