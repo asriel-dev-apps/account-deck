@@ -1,4 +1,4 @@
-use crate::service::{Account, Service, State, cache_path};
+use crate::service::{Account, Labels, Service, State, cache_path};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::io::Write;
@@ -31,6 +31,7 @@ pub enum Scope {
 pub struct Deck {
     pub scope: Scope,
     pub groups: Vec<Group>,
+    pub labels: Labels,
     pub filter: String,
     pub cursor: usize,
     pub moved: bool,
@@ -65,8 +66,11 @@ pub fn start(services: &[Service], tx: &Sender<Msg>) {
 }
 
 impl Deck {
-    pub fn new(services: Vec<Service>, filter: String) -> Self {
-        Self::with_cache(services, filter, load_cache())
+    pub fn new(services: Vec<Service>, filter: String, labels: Labels) -> Self {
+        Deck {
+            labels,
+            ..Self::with_cache(services, filter, load_cache())
+        }
     }
 
     fn with_cache(services: Vec<Service>, filter: String, mut cache: Cache) -> Self {
@@ -92,9 +96,23 @@ impl Deck {
         Deck {
             scope: Scope::All,
             groups,
+            labels: Labels::new(),
             filter,
             cursor: 0,
             moved: false,
+        }
+    }
+
+    pub fn title(&self, service: &str, account: &Account) -> String {
+        let label = self
+            .labels
+            .get(service)
+            .and_then(|names| names.get(account.key()));
+        match (label, account.name.as_str()) {
+            (Some(label), "") => label.clone(),
+            (Some(label), name) => format!("{label} ({name})"),
+            (None, "") => "-".into(),
+            (None, name) => name.into(),
         }
     }
 
@@ -109,7 +127,8 @@ impl Deck {
             .flat_map(|g| g.rows.iter().map(move |r| (g, r)))
             .filter(|(g, r)| self.scope.covers(&g.service, &r.account))
             .filter(|(g, r)| {
-                let text = format!("{} {} {}", g.service.name, r.account.name, r.account.detail);
+                let title = self.title(&g.service.name, &r.account);
+                let text = format!("{} {title} {}", g.service.name, r.account.detail);
                 let text = text.to_lowercase();
                 words.iter().all(|w| text.contains(w))
             })
@@ -231,7 +250,7 @@ impl Scope {
         let exists = !account.id.is_empty() || logged_in;
         match self {
             Scope::All => true,
-            Scope::Rename => service.rename.is_some() && exists,
+            Scope::Rename => exists,
             Scope::Remove => service.remove.is_some() && exists,
         }
     }
@@ -358,12 +377,24 @@ mod tests {
     }
 
     #[test]
-    fn only_real_accounts_can_be_removed() {
+    fn only_real_accounts_can_be_renamed_or_removed() {
         let mut d = deck();
         d.show(Scope::Remove);
         assert_eq!(d.visible().len(), 1);
         d.show(Scope::Rename);
-        assert_eq!(d.len(), 0);
+        assert_eq!(d.len(), 1);
+    }
+
+    #[test]
+    fn a_label_is_shown_with_the_real_name_and_can_be_filtered() {
+        let mut d = deck();
+        let names = [("one".to_string(), "Work".to_string())];
+        d.labels.insert("A".into(), names.into());
+        let account = d.groups[0].rows[0].account.clone();
+        assert_eq!(d.title("A", &account), "Work (one)");
+        assert_eq!(d.title("B", &account), "one");
+        d.filter = "work".into();
+        assert_eq!(d.visible().len(), 1);
     }
 
     #[test]

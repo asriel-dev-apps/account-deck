@@ -27,7 +27,7 @@ cargo install --git https://github.com/asriel-dev-apps/account-deck.git
 Pick `+ Add / rename / remove`, the last row in the list.
 
 - **Add**: choose a service, then sign in.
-- **Rename**: AWS profiles only.
+- **Rename**: Changes the AWS profile name itself. For other services, sets a display name in acct only (the account is unchanged), shown in the list as `display name (real name)`. Enter an empty name to reset. Display names are saved in `~/.config/acct/names.toml`.
 - **Remove**: removes the account from this computer. The cloud account itself is not deleted.
 
 Renaming or removing an AWS profile edits the files in `~/.aws` and saves a backup next to them.

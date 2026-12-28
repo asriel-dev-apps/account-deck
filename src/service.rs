@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
@@ -64,6 +64,18 @@ pub struct Account {
     pub state: State,
 }
 
+pub type Labels = BTreeMap<String, BTreeMap<String, String>>;
+
+impl Account {
+    pub fn key(&self) -> &str {
+        if self.id.is_empty() {
+            &self.name
+        } else {
+            &self.id
+        }
+    }
+}
+
 fn dir(var: &str, fallback: &str) -> Result<PathBuf> {
     let base = match std::env::var_os(var).filter(|v| !v.is_empty()) {
         Some(d) => PathBuf::from(d),
@@ -80,11 +92,40 @@ pub fn cache_path() -> Result<PathBuf> {
     Ok(dir("XDG_CACHE_HOME", ".cache")?.join("accounts.json"))
 }
 
+fn labels_path() -> Result<PathBuf> {
+    Ok(config_path()?.with_file_name("names.toml"))
+}
+
+pub fn load_labels() -> Result<Labels> {
+    read_toml(&labels_path()?)
+}
+
+pub fn set_label(service: &str, account: &Account, label: &str) -> Result<Labels> {
+    let path = labels_path()?;
+    let mut labels: Labels = read_toml(&path)?;
+    let names = labels.entry(service.into()).or_default();
+    if label.is_empty() {
+        names.remove(account.key());
+    } else {
+        names.insert(account.key().into(), label.into());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, toml::to_string(&labels)?)?;
+    std::fs::rename(tmp, path)?;
+    Ok(labels)
+}
+
 fn user_file() -> Result<File> {
-    let path = config_path()?;
-    match std::fs::read_to_string(&path) {
+    read_toml(&config_path()?)
+}
+
+fn read_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    match std::fs::read_to_string(path) {
         Ok(text) => toml::from_str(&text).with_context(|| format!("invalid {}", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(File::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
         Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
 }

@@ -260,11 +260,14 @@ fn draw(
     input(f, prompt, symbol, title, &deck.filter);
 
     let rows = deck.visible();
-    let width = |cell: fn(&Account) -> &str, max: usize| {
-        let widest = rows.iter().map(|(_, r)| cell(&r.account).width()).max();
-        widest.unwrap_or(0).clamp(1, max)
-    };
-    let (names, details) = (width(|a| &a.name, 36), width(|a| &a.detail, 40));
+    let titles: Vec<String> = rows
+        .iter()
+        .map(|(g, r)| deck.title(&g.service.name, &r.account))
+        .collect();
+    let names = titles.iter().map(|t| t.width()).max();
+    let names = names.unwrap_or(0).clamp(1, 44);
+    let details = rows.iter().map(|(_, r)| r.account.detail.width()).max();
+    let details = details.unwrap_or(0).clamp(1, 40);
     let methods = rows
         .iter()
         .map(|(g, r)| g.service.method(&r.account).width());
@@ -273,7 +276,8 @@ fn draw(
     let services = services.unwrap_or(0);
     let mut lines: Vec<Line> = rows
         .iter()
-        .map(|(g, r)| {
+        .zip(&titles)
+        .map(|((g, r), title)| {
             let a = &r.account;
             let color = match a.state {
                 State::Unknown => Color::DarkGray,
@@ -286,10 +290,9 @@ fn draw(
                 (true, s) => Span::styled(format!("{} {spinner}", state_text(s)), DIM),
                 (false, s) => Span::styled(state_text(s), Style::new().fg(color)),
             };
-            let name = if a.name.is_empty() { "-" } else { &a.name };
             Line::from(vec![
                 Span::styled(pad(&g.service.name, services), Style::new().fg(Color::Cyan)),
-                Span::raw(pad(name, names)),
+                Span::raw(pad(title, names)),
                 Span::styled(pad(&a.detail, details), DIM),
                 Span::raw(pad(g.service.method(a), methods)),
                 state,

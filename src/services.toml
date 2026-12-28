@@ -42,7 +42,7 @@ run = 'aws configure --profile "$NAME"'
 [[service]]
 name = "GCP"
 cli = "gcloud"
-methods = { "" = "browser", key = "service account" }
+methods = { "" = "gcloud auth login", key = "service account" }
 list = '''gcloud auth list --format='value(account)' | awk '{ print $1 "\t\t\t" ($1 ~ /gserviceaccount\.com$/ ? "key" : "") }' '''
 check = '''
 for f in "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}"/configurations/config_*; do
@@ -57,7 +57,7 @@ add = [{ run = "gcloud auth login --no-activate" }]
 [[service]]
 name = "GitHub"
 cli = "gh"
-methods = { "" = "browser" }
+methods = { "" = "gh auth login" }
 list = '''
 gh auth status --json hosts --jq '.hosts[][] | [.login, .host, (if .state != "success" then "login" elif .active then "active" else "ok" end), (if .tokenSource | test("TOKEN") then .tokenSource else "" end)] | @tsv'
 '''
@@ -69,7 +69,7 @@ add = [{ run = "gh auth login --hostname github.com --web" }]
 [[service]]
 name = "Azure"
 cli = "az"
-methods = { "" = "browser" }
+methods = { "" = "az login" }
 list = "az account list --all --query '[].[name, id]' --output tsv"
 check = 'az account get-access-token --subscription "$DETAIL" >/dev/null'
 login = "az login"
@@ -79,7 +79,7 @@ add = [{ run = "az login" }]
 [[service]]
 name = "Firebase"
 cli = "firebase"
-methods = { "" = "browser" }
+methods = { "" = "firebase login" }
 list = '''firebase login:list | awk '/^Logged in as / { print $4 "\t\tactive" } /^ *- / { print $2 "\t\tok" }' '''
 login = "firebase login --reauth"
 switch = 'firebase login:use "$ACCOUNT"'
@@ -89,7 +89,7 @@ add = [{ run = "firebase login:add" }]
 [[service]]
 name = "Cloudflare"
 cli = "wrangler"
-methods = { "" = "browser" }
+methods = { "" = "wrangler login" }
 check = "wrangler whoami --json >/dev/null"
 login = "wrangler login"
 remove = "wrangler logout"
@@ -97,7 +97,7 @@ remove = "wrangler logout"
 [[service]]
 name = "Vercel"
 cli = "vercel"
-methods = { "" = "browser" }
+methods = { "" = "vercel login" }
 check = "vercel whoami"
 login = "vercel login"
 remove = "vercel logout"
@@ -105,7 +105,7 @@ remove = "vercel logout"
 [[service]]
 name = "GitLab"
 cli = "glab"
-methods = { "" = "browser or token" }
+methods = { "" = "glab auth login" }
 check = "glab auth status >/dev/null"
 login = "glab auth login"
 remove = "glab auth logout"
@@ -113,7 +113,7 @@ remove = "glab auth logout"
 [[service]]
 name = "Heroku"
 cli = "heroku"
-methods = { "" = "browser" }
+methods = { "" = "heroku login" }
 check = "heroku auth:whoami"
 login = "heroku login"
 remove = "heroku logout"
@@ -121,7 +121,7 @@ remove = "heroku logout"
 [[service]]
 name = "Fly.io"
 cli = "fly"
-methods = { "" = "browser" }
+methods = { "" = "fly auth login" }
 check = "fly auth whoami"
 login = "fly auth login"
 remove = "fly auth logout"

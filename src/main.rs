@@ -71,7 +71,7 @@ fn pick(filter: String) -> Result<()> {
     let services = service::installed()?;
     let (tx, rx) = channel();
     start(&services, &tx);
-    let mut deck = Deck::new(services, filter);
+    let mut deck = Deck::new(services, filter, service::load_labels()?);
     let mut screen = Screen::open(deck.len())?;
     let job = loop {
         match screen.accounts("", &mut deck, &rx)? {
@@ -130,10 +130,18 @@ fn manage(screen: &mut Screen, deck: &mut Deck, rx: &Receiver<Msg>) -> Result<Op
             else {
                 return Ok(None);
             };
-            let title = format!("New name for {}", account.name);
-            let name = screen.ask(&title, |n| new_name(deck, &service.name, n))?;
-            let script = service.rename.unwrap_or_default();
-            Ok(name.map(|name| Job::Run(script, account, name)))
+            let shown = deck.title(&service.name, &account);
+            if let Some(script) = service.rename {
+                let title = format!("New name for {shown}");
+                let name = screen.ask(&title, |n| new_name(deck, &service.name, n))?;
+                return Ok(name.map(|name| Job::Run(script, account, name)));
+            }
+            let title = format!("Display name for {shown} (empty to reset)");
+            let label = screen.ask(&title, |n| new_label(deck, &service.name, &account, n))?;
+            if let Some(label) = label {
+                deck.labels = service::set_label(&service.name, &account, &label)?;
+            }
+            Ok(None)
         }
         Some(_) => {
             deck.show(Scope::Remove);
@@ -143,7 +151,8 @@ fn manage(screen: &mut Screen, deck: &mut Deck, rx: &Receiver<Msg>) -> Result<Op
             };
             let title = format!(
                 "Remove {} {} from this computer?",
-                service.name, account.name
+                service.name,
+                deck.title(&service.name, &account)
             );
             let sure = screen.choose(&title, &["Cancel", "Remove"])? == Some(1);
             let script = service.remove.unwrap_or_default();
@@ -209,12 +218,24 @@ fn new_name(deck: &Deck, service: &str, name: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn new_label(deck: &Deck, service: &str, account: &Account, label: &str) -> Result<(), String> {
+    if label.chars().any(char::is_control) {
+        return Err("control characters are not allowed".into());
+    }
+    let names = deck.labels.get(service);
+    let taken = |(key, name): (&String, &String)| key != account.key() && name == label;
+    if names.is_some_and(|names| names.iter().any(taken)) {
+        return Err(format!("{label} already exists"));
+    }
+    Ok(())
+}
+
 fn print_accounts() -> Result<()> {
     let services = service::installed()?;
     let (tx, rx) = channel();
     start(&services, &tx);
     drop(tx);
-    let mut deck = Deck::new(services, String::new());
+    let mut deck = Deck::new(services, String::new(), service::load_labels()?);
     let mut printed = vec![false; deck.groups.len()];
     for msg in rx {
         deck.apply(msg);
@@ -225,7 +246,7 @@ fn print_accounts() -> Result<()> {
             *done = true;
             for row in &group.rows {
                 let a = &row.account;
-                let name = if a.name.is_empty() { "-" } else { &a.name };
+                let name = deck.title(&group.service.name, a);
                 let state = state_text(a.state);
                 let method = group.service.method(a);
                 println!(
