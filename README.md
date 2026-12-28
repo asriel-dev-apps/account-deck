@@ -51,3 +51,7 @@ Services are saved in `~/.config/acct/services.toml`. A service with the same na
 For several accounts, set `list` in `~/.config/acct/services.toml` to a shell command that prints one account per line as tab-separated name, detail, state (`active`, `ok`, `login`, or empty), and kind. `methods` maps each kind to the sign-in method shown in the list.
 
 Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. `add` defines how the last row adds an account. See `src/services.toml` for examples.
+
+## License
+
+MIT

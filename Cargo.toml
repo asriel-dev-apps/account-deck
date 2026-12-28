@@ -2,6 +2,7 @@
 name = "account-deck"
 version = "0.2.0"
 edition = "2024"
+license = "MIT"
 description = "Pick an account for any CLI service in the terminal and log in"
 repository = "https://github.com/asriel-dev-apps/account-deck"
 
