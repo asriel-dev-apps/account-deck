@@ -22,15 +22,15 @@ cargo install --git https://github.com/asriel-dev-apps/account-deck.git
 | `acct add NAME LOGIN [CHECK]` | Add a service |
 | `acct -h` | Show help |
 
-## Manage accounts
+## Add an account
 
-Pick `+ Add / rename / remove`, the last row in the list.
+Pick `+ Add account`, the last row in the list. Choose a service and sign in. AWS and GCP also ask for a name.
 
-- **Add**: choose a service, then sign in.
-- **Rename**: Changes the AWS profile name itself. For other services, sets a display name in acct only (the account is unchanged), shown in the list as `display name (real name)`. Enter an empty name to reset. Display names are saved in `~/.config/acct/names.toml`.
-- **Remove**: removes the account from this computer. The cloud account itself is not deleted.
+## AWS and GCP
 
-Renaming or removing an AWS profile edits the files in `~/.aws` and saves a backup next to them.
+Each AWS row is a profile. Picking one does not switch the default profile; use `--profile NAME` with the `aws` command.
+
+Each GCP row is a `gcloud` configuration that has an account. Picking one signs in if needed and makes that configuration active, so its project becomes the default.
 
 ## Services
 
@@ -50,4 +50,4 @@ Services are saved in `~/.config/acct/services.toml`. A service with the same na
 
 For several accounts, set `list` in `~/.config/acct/services.toml` to a shell command that prints one account per line as tab-separated name, detail, state (`active`, `ok`, `login`, or empty), and kind. `methods` maps each kind to the sign-in method shown in the list.
 
-Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. `add`, `rename` and `remove` define the actions in the last row. See `src/services.toml` for examples.
+Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. `add` defines how the last row adds an account. See `src/services.toml` for examples.

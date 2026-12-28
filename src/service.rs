@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
@@ -20,8 +20,6 @@ pub struct Service {
     pub check: Option<String>,
     pub login: String,
     pub switch: Option<String>,
-    pub rename: Option<String>,
-    pub remove: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -64,18 +62,6 @@ pub struct Account {
     pub state: State,
 }
 
-pub type Labels = BTreeMap<String, BTreeMap<String, String>>;
-
-impl Account {
-    pub fn key(&self) -> &str {
-        if self.id.is_empty() {
-            &self.name
-        } else {
-            &self.id
-        }
-    }
-}
-
 fn dir(var: &str, fallback: &str) -> Result<PathBuf> {
     let base = match std::env::var_os(var).filter(|v| !v.is_empty()) {
         Some(d) => PathBuf::from(d),
@@ -92,40 +78,11 @@ pub fn cache_path() -> Result<PathBuf> {
     Ok(dir("XDG_CACHE_HOME", ".cache")?.join("accounts.json"))
 }
 
-fn labels_path() -> Result<PathBuf> {
-    Ok(config_path()?.with_file_name("names.toml"))
-}
-
-pub fn load_labels() -> Result<Labels> {
-    read_toml(&labels_path()?)
-}
-
-pub fn set_label(service: &str, account: &Account, label: &str) -> Result<Labels> {
-    let path = labels_path()?;
-    let mut labels: Labels = read_toml(&path)?;
-    let names = labels.entry(service.into()).or_default();
-    if label.is_empty() {
-        names.remove(account.key());
-    } else {
-        names.insert(account.key().into(), label.into());
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&tmp, toml::to_string(&labels)?)?;
-    std::fs::rename(tmp, path)?;
-    Ok(labels)
-}
-
 fn user_file() -> Result<File> {
-    read_toml(&config_path()?)
-}
-
-fn read_toml<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
-    match std::fs::read_to_string(path) {
+    let path = config_path()?;
+    match std::fs::read_to_string(&path) {
         Ok(text) => toml::from_str(&text).with_context(|| format!("invalid {}", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(File::default()),
         Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
 }
@@ -172,8 +129,6 @@ pub fn add(name: &str, login: &str, check: Option<&str>) -> Result<PathBuf> {
         check: check.map(Into::into),
         login: login.into(),
         switch: None,
-        rename: None,
-        remove: None,
         disabled: false,
         methods: BTreeMap::new(),
         add: vec![],
@@ -317,17 +272,23 @@ impl Service {
         if self.list.is_none() {
             account.name = if ok { line } else { String::new() };
             account.kind = cols.next().filter(|_| ok).unwrap_or_default();
-        } else if !line.is_empty() {
-            account.detail = line;
+        } else {
+            if !line.is_empty() {
+                account.detail = line;
+            }
+            if ok && cols.next().as_deref() == Some("active") {
+                account.state = State::Active;
+            }
         }
         account
     }
 
-    pub fn enter_script(&self, account: &Account) -> &str {
+    pub fn enter_script(&self, account: &Account) -> Option<&str> {
         let logged_in = matches!(account.state, State::LoggedIn | State::Active);
         match &self.switch {
-            Some(switch) if logged_in => switch,
-            _ => &self.login,
+            Some(switch) if logged_in => Some(switch),
+            _ if account.kind == "key" => None,
+            _ => Some(&self.login),
         }
     }
 }
@@ -335,7 +296,6 @@ impl Service {
 pub fn exec(script: &str, account: &Account, name: &str) -> Result<()> {
     let error = shell(&format!("PS4='$ '; set -x\n{script}"), account)
         .env("NAME", name)
-        .env("ACCT", std::env::current_exe()?)
         .exec();
     Err(error).context("cannot run the command")
 }
@@ -360,8 +320,6 @@ mod tests {
             check: check.map(Into::into),
             login: "true".into(),
             switch: None,
-            rename: None,
-            remove: None,
             disabled: false,
             methods: BTreeMap::new(),
             add: vec![],
@@ -441,6 +399,52 @@ mod tests {
         let limit = Duration::from_millis(100);
         assert_eq!(capture("sleep 9; true", &Account::default(), limit), None);
         assert!(start.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_listed_account_can_be_marked_active_by_its_check() {
+        let mut s = service("x", Some("true"), Some("printf '\\tactive\\n'"));
+        let account = Account {
+            detail: "d".into(),
+            kind: "key".into(),
+            ..Account::default()
+        };
+        assert_eq!(s.enter_script(&account), None);
+        let got = s.checked(account);
+        assert_eq!((got.detail.as_str(), got.state), ("d", State::Active));
+        s.switch = Some("use".into());
+        assert_eq!(s.enter_script(&got), Some("use"));
+    }
+
+    #[test]
+    fn gcp_lists_each_configuration_that_has_an_account() {
+        let dir = std::env::temp_dir().join(format!("acct-gcp-{}", std::process::id()));
+        let configs = dir.join("configurations");
+        std::fs::create_dir_all(&configs).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(configs.join(name), text).unwrap();
+        write("config_default", "[core]\n");
+        write(
+            "config_dev",
+            "[core]\nproject = p-dev\naccount = me@example.com\n[compute]\nregion = x\n",
+        );
+        write("config_prod", "[core]\naccount = me@example.com\n");
+        write(
+            "config_robot",
+            "[core]\naccount = a@p.iam.gserviceaccount.com\nproject = p\n",
+        );
+        let builtin: File = toml::from_str(BUILTIN).unwrap();
+        let script = format!(
+            "CLOUDSDK_CONFIG='{}'\n{}",
+            dir.display(),
+            builtin.service[1].list.as_ref().unwrap()
+        );
+        let (_, out) = capture(&script, &Account::default(), TIMEOUT).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            out,
+            "dev\tme@example.com p-dev\t\t\nprod\tme@example.com\t\t\n\
+             robot\ta@p.iam.gserviceaccount.com p\t\tkey\n"
+        );
     }
 
     #[test]

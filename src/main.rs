@@ -1,15 +1,14 @@
-mod aws_profile;
 mod deck;
 mod picker;
 mod service;
 
 use anyhow::{Result, bail};
-use deck::{Deck, Msg, Scope, start, state_text};
+use deck::{Deck, start, state_text};
 use picker::{Choice, Screen};
 use service::{Account, exec, valid_name};
 use std::io::IsTerminal;
 use std::process::ExitCode;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::channel;
 
 const HELP: &str = "\
 Pick an account and log in.
@@ -23,7 +22,7 @@ Usage:
 Keys:
   type to filter, Up/Down to move, Enter or click to run, Esc to go back
 
-The last row adds, renames or removes accounts.
+The last row adds an account.
 
 Example:
   acct add Netlify 'netlify login' 'netlify api getCurrentUser >/dev/null'
@@ -51,8 +50,6 @@ fn run(args: &[String]) -> Result<()> {
         ["add", name, login] => add(name, login, None),
         ["add", name, login, check] => add(name, login, Some(check)),
         ["add", ..] => bail!("usage: acct add NAME LOGIN [CHECK]"),
-        ["aws-profile", "rename", from, to] => aws_profile::rename(from, to),
-        ["aws-profile", "remove", name] => aws_profile::remove(name),
         [flag, ..] if flag.starts_with('-') => bail!("unknown option {flag}. See acct -h"),
         words => pick(words.join(" ")),
     }
@@ -71,29 +68,25 @@ fn pick(filter: String) -> Result<()> {
     let services = service::installed()?;
     let (tx, rx) = channel();
     start(&services, &tx);
-    let mut deck = Deck::new(services, filter, service::load_labels()?);
+    let mut deck = Deck::new(services, filter);
     let mut screen = Screen::open(deck.len())?;
     let job = loop {
-        match screen.accounts("", &mut deck, &rx)? {
+        match screen.accounts(&mut deck, &rx)? {
             None => break None,
             Some(Choice::Account(service, account)) => {
-                break Some(if account.kind == "key" {
-                    Job::Say(format!(
+                break Some(match service.enter_script(&account) {
+                    Some(script) => Job::Run(script.into(), account, String::new()),
+                    None => Job::Say(format!(
                         "{} uses a stored key. No login needed.",
                         account.name
-                    ))
-                } else {
-                    Job::Run(
-                        service.enter_script(&account).into(),
-                        account,
-                        String::new(),
-                    )
+                    )),
                 });
             }
-            Some(Choice::Manage) => match manage(&mut screen, &mut deck, &rx)? {
-                Some(job) => break Some(job),
-                None => deck.show(Scope::All),
-            },
+            Some(Choice::Add) => {
+                if let Some(job) = add_account(&mut screen, &deck)? {
+                    break Some(job);
+                }
+            }
         }
     };
     drop(screen);
@@ -117,48 +110,6 @@ enum Job {
     Say(String),
     Run(String, Account, String),
     AddService(String, String, String),
-}
-
-fn manage(screen: &mut Screen, deck: &mut Deck, rx: &Receiver<Msg>) -> Result<Option<Job>> {
-    let actions = ["Add an account", "Rename an account", "Remove an account"];
-    match screen.choose("What do you want to do?", &actions)? {
-        None => Ok(None),
-        Some(0) => add_account(screen, deck),
-        Some(1) => {
-            deck.show(Scope::Rename);
-            let Some(Choice::Account(service, account)) = screen.accounts("Rename: ", deck, rx)?
-            else {
-                return Ok(None);
-            };
-            let shown = deck.title(&service.name, &account);
-            if let Some(script) = service.rename {
-                let title = format!("New name for {shown}");
-                let name = screen.ask(&title, |n| new_name(deck, &service.name, n))?;
-                return Ok(name.map(|name| Job::Run(script, account, name)));
-            }
-            let title = format!("Display name for {shown} (empty to reset)");
-            let label = screen.ask(&title, |n| new_label(deck, &service.name, &account, n))?;
-            if let Some(label) = label {
-                deck.labels = service::set_label(&service.name, &account, &label)?;
-            }
-            Ok(None)
-        }
-        Some(_) => {
-            deck.show(Scope::Remove);
-            let Some(Choice::Account(service, account)) = screen.accounts("Remove: ", deck, rx)?
-            else {
-                return Ok(None);
-            };
-            let title = format!(
-                "Remove {} {} from this computer?",
-                service.name,
-                deck.title(&service.name, &account)
-            );
-            let sure = screen.choose(&title, &["Cancel", "Remove"])? == Some(1);
-            let script = service.remove.unwrap_or_default();
-            Ok(sure.then(|| Job::Run(script, account, String::new())))
-        }
-    }
 }
 
 fn add_account(screen: &mut Screen, deck: &Deck) -> Result<Option<Job>> {
@@ -218,24 +169,12 @@ fn new_name(deck: &Deck, service: &str, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn new_label(deck: &Deck, service: &str, account: &Account, label: &str) -> Result<(), String> {
-    if label.chars().any(char::is_control) {
-        return Err("control characters are not allowed".into());
-    }
-    let names = deck.labels.get(service);
-    let taken = |(key, name): (&String, &String)| key != account.key() && name == label;
-    if names.is_some_and(|names| names.iter().any(taken)) {
-        return Err(format!("{label} already exists"));
-    }
-    Ok(())
-}
-
 fn print_accounts() -> Result<()> {
     let services = service::installed()?;
     let (tx, rx) = channel();
     start(&services, &tx);
     drop(tx);
-    let mut deck = Deck::new(services, String::new(), service::load_labels()?);
+    let mut deck = Deck::new(services, String::new());
     let mut printed = vec![false; deck.groups.len()];
     for msg in rx {
         deck.apply(msg);
@@ -246,7 +185,7 @@ fn print_accounts() -> Result<()> {
             *done = true;
             for row in &group.rows {
                 let a = &row.account;
-                let name = deck.title(&group.service.name, a);
+                let name = if a.name.is_empty() { "-" } else { &a.name };
                 let state = state_text(a.state);
                 let method = group.service.method(a);
                 println!(

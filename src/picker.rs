@@ -1,4 +1,4 @@
-use crate::deck::{Deck, Msg, Scope, state_text};
+use crate::deck::{Deck, Msg, state_text};
 use crate::service::{Account, Service, State};
 use anyhow::Result;
 use ratatui::crossterm::cursor::MoveToColumn;
@@ -22,11 +22,11 @@ const DIM: Style = Style::new().fg(Color::DarkGray);
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const MIN_ROWS: usize = 12;
 
-const MANAGE: &str = "+ Add / rename / remove";
+const ADD: &str = "+ Add account";
 
 pub enum Choice {
     Account(Box<Service>, Account),
-    Manage,
+    Add,
 }
 
 enum Key {
@@ -96,12 +96,7 @@ impl Screen {
         Ok(screen)
     }
 
-    pub fn accounts(
-        &mut self,
-        title: &str,
-        deck: &mut Deck,
-        rx: &Receiver<Msg>,
-    ) -> Result<Option<Choice>> {
+    pub fn accounts(&mut self, deck: &mut Deck, rx: &Receiver<Msg>) -> Result<Option<Choice>> {
         let mut list = ListState::default();
         let mut area = Rect::default();
         loop {
@@ -111,7 +106,7 @@ impl Screen {
             let tick = self.start.elapsed().as_millis() as usize / 80;
             let spinner = SPINNER[tick % SPINNER.len()];
             self.terminal
-                .draw(|f| area = draw(f, title, deck, &mut list, spinner))?;
+                .draw(|f| area = draw(f, deck, &mut list, spinner))?;
             let accept = match next_key()? {
                 Key::Cancel => return Ok(None),
                 Key::Accept => true,
@@ -150,9 +145,7 @@ impl Screen {
                 let service = Box::new(g.service.clone());
                 return Ok(Some(Choice::Account(service, r.account.clone())));
             }
-            if deck.scope == Scope::All {
-                return Ok(Some(Choice::Manage));
-            }
+            return Ok(Some(Choice::Add));
         }
     }
 
@@ -248,26 +241,17 @@ fn input(f: &mut Frame, area: Rect, symbol: &str, title: &str, text: &str) {
     f.set_cursor_position((x.min(area.right().saturating_sub(1)), area.y));
 }
 
-fn draw(
-    f: &mut Frame,
-    title: &str,
-    deck: &Deck,
-    state: &mut ListState,
-    spinner: &'static str,
-) -> Rect {
+fn draw(f: &mut Frame, deck: &Deck, state: &mut ListState, spinner: &'static str) -> Rect {
     let [prompt, body] = split(f);
     let symbol = if deck.pending() { spinner } else { "›" };
-    input(f, prompt, symbol, title, &deck.filter);
+    input(f, prompt, symbol, "", &deck.filter);
 
     let rows = deck.visible();
-    let titles: Vec<String> = rows
-        .iter()
-        .map(|(g, r)| deck.title(&g.service.name, &r.account))
-        .collect();
-    let names = titles.iter().map(|t| t.width()).max();
-    let names = names.unwrap_or(0).clamp(1, 44);
-    let details = rows.iter().map(|(_, r)| r.account.detail.width()).max();
-    let details = details.unwrap_or(0).clamp(1, 40);
+    let width = |cell: fn(&Account) -> &str, max: usize| {
+        let widest = rows.iter().map(|(_, r)| cell(&r.account).width()).max();
+        widest.unwrap_or(0).clamp(1, max)
+    };
+    let (names, details) = (width(|a| &a.name, 36), width(|a| &a.detail, 40));
     let methods = rows
         .iter()
         .map(|(g, r)| g.service.method(&r.account).width());
@@ -276,8 +260,7 @@ fn draw(
     let services = services.unwrap_or(0);
     let mut lines: Vec<Line> = rows
         .iter()
-        .zip(&titles)
-        .map(|((g, r), title)| {
+        .map(|(g, r)| {
             let a = &r.account;
             let color = match a.state {
                 State::Unknown => Color::DarkGray,
@@ -290,19 +273,18 @@ fn draw(
                 (true, s) => Span::styled(format!("{} {spinner}", state_text(s)), DIM),
                 (false, s) => Span::styled(state_text(s), Style::new().fg(color)),
             };
+            let name = if a.name.is_empty() { "-" } else { &a.name };
             Line::from(vec![
                 Span::styled(pad(&g.service.name, services), Style::new().fg(Color::Cyan)),
-                Span::raw(pad(title, names)),
+                Span::raw(pad(name, names)),
                 Span::styled(pad(&a.detail, details), DIM),
                 Span::raw(pad(g.service.method(a), methods)),
                 state,
             ])
         })
         .collect();
-    if deck.scope == Scope::All {
-        lines.push(Line::styled(MANAGE, DIM));
-    }
-    state.select((!lines.is_empty()).then_some(deck.cursor));
+    lines.push(Line::styled(ADD, DIM));
+    state.select(Some(deck.cursor));
     f.render_stateful_widget(List::new(lines).highlight_style(HIGHLIGHT), body, state);
     body
 }

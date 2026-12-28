@@ -21,9 +21,6 @@ echo "$out" | awk '{ u = $2; sub(/^.*[:\/]/, "", u); print $1 " " u }'
 '''
 login = '''aws ${KIND:+"$KIND"} login ${ACCOUNT:+--profile "$ACCOUNT"}'''
 
-rename = '"$ACCT" aws-profile rename "$ACCOUNT" "$NAME"'
-remove = '"$ACCT" aws-profile remove "$ACCOUNT"'
-
 [[service.add]]
 label = "Console sign-in (aws login)"
 ask = "Profile name"
@@ -43,16 +40,41 @@ run = 'aws configure --profile "$NAME"'
 name = "GCP"
 cli = "gcloud"
 methods = { "" = "gcloud auth login", key = "service account" }
-list = '''gcloud auth list --format='value(account)' | awk '{ print $1 "\t\t\t" ($1 ~ /gserviceaccount\.com$/ ? "key" : "") }' '''
-check = '''
-for f in "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}"/configurations/config_*; do
-  if grep -qxF "account = $ACCOUNT" "$f"; then sed -n 's/^project = //p' "$f"; fi
-done | sort -u | paste -sd ' ' -
-gcloud auth print-access-token "$ACCOUNT" >/dev/null
+list = '''
+cd "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}/configurations" && awk '
+  function flush() { if (a != "") print n "\t" a (p == "" ? "" : " " p) "\t\t" (a ~ /gserviceaccount\.com$/ ? "key" : ""); a = p = s = "" }
+  FNR == 1 { flush(); n = FILENAME; sub(/^config_/, "", n) }
+  /^\[/ { s = $0; next }
+  s == "[core]" && /^account *=/ { a = $0; sub(/^[^=]*= */, "", a) }
+  s == "[core]" && /^project *=/ { p = $0; sub(/^[^=]*= */, "", p) }
+  END { flush() }
+' config_*
 '''
-login = '''gcloud auth login ${ACCOUNT:+"$ACCOUNT" --no-activate}'''
-remove = 'gcloud auth revoke "$ACCOUNT"'
-add = [{ run = "gcloud auth login --no-activate" }]
+check = '''
+gcloud auth print-access-token "${DETAIL%% *}" >/dev/null || exit 1
+active="${CLOUDSDK_ACTIVE_CONFIG_NAME:-$(cat "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}/active_config")}"
+[ "$active" != "$ACCOUNT" ] || printf '\tactive\n'
+'''
+login = '''
+if [ -z "$ACCOUNT" ]; then exec gcloud auth login; fi
+gcloud auth login "${DETAIL%% *}" --configuration "$ACCOUNT" && gcloud config configurations activate "$ACCOUNT"
+'''
+switch = 'gcloud config configurations activate "$ACCOUNT"'
+
+[[service.add]]
+ask = "Configuration name (a-z, 0-9, -)"
+run = '''
+set -e
+gcloud config configurations describe "$NAME" >/dev/null 2>&1 || gcloud config configurations create "$NAME" --no-activate
+gcloud auth login --configuration "$NAME"
+gcloud projects list --configuration "$NAME" || true
+{ set +x; } 2>/dev/null
+printf 'Project ID (optional): '
+read -r project
+set -x
+[ -z "$project" ] || gcloud config set project "$project" --configuration "$NAME"
+gcloud config configurations activate "$NAME"
+'''
 
 [[service]]
 name = "GitHub"
@@ -63,7 +85,6 @@ gh auth status --json hosts --jq '.hosts[][] | [.login, .host, (if .state != "su
 '''
 login = 'gh auth login --hostname "${DETAIL:-github.com}" --web'
 switch = 'gh auth switch --hostname "$DETAIL" --user "$ACCOUNT"'
-remove = 'gh auth logout --hostname "$DETAIL" --user "$ACCOUNT"'
 add = [{ run = "gh auth login --hostname github.com --web" }]
 
 [[service]]
@@ -83,7 +104,6 @@ methods = { "" = "firebase login" }
 list = '''firebase login:list | awk '/^Logged in as / { print $4 "\t\tactive" } /^ *- / { print $2 "\t\tok" }' '''
 login = "firebase login --reauth"
 switch = 'firebase login:use "$ACCOUNT"'
-remove = 'firebase logout "$ACCOUNT"'
 add = [{ run = "firebase login:add" }]
 
 [[service]]
@@ -92,7 +112,6 @@ cli = "wrangler"
 methods = { "" = "wrangler login" }
 check = "wrangler whoami --json >/dev/null"
 login = "wrangler login"
-remove = "wrangler logout"
 
 [[service]]
 name = "Vercel"
@@ -100,7 +119,6 @@ cli = "vercel"
 methods = { "" = "vercel login" }
 check = "vercel whoami"
 login = "vercel login"
-remove = "vercel logout"
 
 [[service]]
 name = "GitLab"
@@ -108,7 +126,6 @@ cli = "glab"
 methods = { "" = "glab auth login" }
 check = "glab auth status >/dev/null"
 login = "glab auth login"
-remove = "glab auth logout"
 
 [[service]]
 name = "Heroku"
@@ -116,7 +133,6 @@ cli = "heroku"
 methods = { "" = "heroku login" }
 check = "heroku auth:whoami"
 login = "heroku login"
-remove = "heroku logout"
 
 [[service]]
 name = "Fly.io"
@@ -124,7 +140,6 @@ cli = "fly"
 methods = { "" = "fly auth login" }
 check = "fly auth whoami"
 login = "fly auth login"
-remove = "fly auth logout"
 
 [[service]]
 name = "Claude"
@@ -134,7 +149,6 @@ out=$(claude auth status --text) || exit 1
 printf '\t%s\n' "$(echo "$out" | sed -n 's/^API provider: //p; s/^Login method: //p' | head -1)"
 '''
 login = "claude auth login"
-remove = "claude auth logout"
 
 [[service]]
 name = "Codex"
@@ -144,4 +158,3 @@ out=$(codex login status 2>&1) || exit 1
 printf '\t%s\n' "$(echo "$out" | sed -n 's/^Logged in using //p' | head -1)"
 '''
 login = "codex login"
-remove = "codex logout"
