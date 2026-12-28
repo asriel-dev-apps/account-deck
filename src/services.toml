@@ -1,0 +1,99 @@
+[[service]]
+name = "AWS"
+cli = "aws"
+list = '''
+awk '
+  function flush() { if (p != "") print p "\t" d "\t\t" k; p = d = ""; k = "key" }
+  /^\[/ { flush(); p = $0; gsub(/^\[(profile +)?|\].*$/, "", p); if ($0 ~ /^\[(sso-session|services) /) p = ""; next }
+  { i = index($0, "="); key = substr($0, 1, i - 1); v = substr($0, i + 1); gsub(/^ +| +$/, "", key); gsub(/^ +| +$/, "", v) }
+  key == "login_session" { split(v, a, ":"); u = v; sub(/^.*[:\/]/, "", u); d = a[5] " " u; k = "" }
+  key == "sso_account_id" { d = v; k = "sso" }
+  key ~ /^sso_(session|start_url)$/ { k = "sso" }
+  END { flush() }
+' "${AWS_CONFIG_FILE:-$HOME/.aws/config}"
+c="${AWS_SHARED_CREDENTIALS_FILE:-$HOME/.aws/credentials}"
+[ ! -f "$c" ] || awk '/^\[/ { gsub(/^\[|\].*$/, ""); print $0 "\t\t\tkey" }' "$c"
+'''
+check = '''
+out=$(aws sts get-caller-identity --profile "$ACCOUNT" --query '[Account,Arn]' --output text --cli-connect-timeout 5 --cli-read-timeout 10) || exit 1
+echo "$out" | awk '{ u = $2; sub(/^.*[:\/]/, "", u); print $1 " " u }'
+'''
+login = '''aws ${KIND:+"$KIND"} login ${ACCOUNT:+--profile "$ACCOUNT"}'''
+
+[[service]]
+name = "GCP"
+cli = "gcloud"
+list = "gcloud auth list --format='value(account)'"
+check = '''
+for f in "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}"/configurations/config_*; do
+  if grep -qxF "account = $ACCOUNT" "$f"; then sed -n 's/^project = //p' "$f"; fi
+done | sort -u | paste -sd ' ' -
+gcloud auth print-access-token "$ACCOUNT" >/dev/null
+'''
+login = '''gcloud auth login ${ACCOUNT:+"$ACCOUNT" --no-activate}'''
+
+[[service]]
+name = "GitHub"
+cli = "gh"
+list = '''
+gh auth status --json hosts --jq '.hosts[][] | [.login, .host, (if .state != "success" then "login" elif .active then "active" else "ok" end)] | @tsv'
+'''
+login = 'gh auth login --hostname "${DETAIL:-github.com}" --web'
+switch = 'gh auth switch --hostname "$DETAIL" --user "$ACCOUNT"'
+
+[[service]]
+name = "Azure"
+cli = "az"
+list = "az account list --all --query '[].[name, id]' --output tsv"
+check = 'az account get-access-token --subscription "$DETAIL" >/dev/null'
+login = "az login"
+switch = 'az account set --subscription "$DETAIL"'
+
+[[service]]
+name = "Firebase"
+cli = "firebase"
+list = '''firebase login:list | awk '/^Logged in as / { print $4 "\t\tactive" } /^ *- / { print $2 "\t\tok" }' '''
+login = "firebase login --reauth"
+switch = 'firebase login:use "$ACCOUNT"'
+
+[[service]]
+name = "Cloudflare"
+cli = "wrangler"
+check = "wrangler whoami --json >/dev/null"
+login = "wrangler login"
+
+[[service]]
+name = "Vercel"
+cli = "vercel"
+check = "vercel whoami"
+login = "vercel login"
+
+[[service]]
+name = "GitLab"
+cli = "glab"
+check = "glab auth status >/dev/null"
+login = "glab auth login"
+
+[[service]]
+name = "Heroku"
+cli = "heroku"
+check = "heroku auth:whoami"
+login = "heroku login"
+
+[[service]]
+name = "Fly.io"
+cli = "fly"
+check = "fly auth whoami"
+login = "fly auth login"
+
+[[service]]
+name = "Claude"
+cli = "claude"
+check = "claude auth status >/dev/null"
+login = "claude auth login"
+
+[[service]]
+name = "Codex"
+cli = "codex"
+check = "codex login status >/dev/null"
+login = "codex login"

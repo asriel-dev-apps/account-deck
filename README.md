@@ -1,26 +1,43 @@
 # AccountDeck
 
-Lists your AWS, GCP and GitHub accounts in the terminal and runs the login command for the one you pick.
-If you pick a GitHub account that is already logged in, it becomes the active account.
+Lists the accounts of your CLI tools in the terminal and runs the login command for the one you pick. If the account is already logged in and the service supports switching, it switches to that account.
+
+Accounts from the last run appear at once, and each status updates as soon as it is known.
 
 ## Install
 
-Requires bash, [fzf](https://github.com/junegunn/fzf), and the CLIs of the services you use (`aws`, `gcloud`, `gh`).
+Works on macOS. Needs Rust to install.
 
-```bash
-git clone https://github.com/asriel-dev-apps/account-deck.git
-cd account-deck
-mkdir -p ~/.local/bin
-ln -s "$PWD/bin/acct" ~/.local/bin/acct
+```sh
+cargo install --git https://github.com/asriel-dev-apps/account-deck.git
 ```
-
-`~/.local/bin` must be in your `PATH`.
 
 ## Commands
 
 | Command | Action |
-|---|---|
-| `acct` | Pick an account. Click or press Enter to run, Esc to cancel |
-| `acct gcp` | Open the list filtered by "gcp" |
-| `acct -l` | Print the list and exit |
+| --- | --- |
+| `acct` | Pick an account (Enter or click to run, Esc to cancel) |
+| `acct gcp` | Pick from accounts matching "gcp" |
+| `acct -l` | Print accounts and exit |
+| `acct add NAME LOGIN [CHECK]` | Add a service |
 | `acct -h` | Show help |
+
+## Services
+
+Built-in services appear only when their CLI is installed:
+
+AWS, GCP, GitHub, Azure, Firebase, Cloudflare, Vercel, GitLab, Heroku, Fly.io, Claude, Codex.
+
+## Add a service
+
+```sh
+acct add Netlify 'netlify login' 'netlify api getCurrentUser >/dev/null'
+```
+
+`CHECK` is a shell command. Exit code `0` means logged in, and its first output line becomes the account name.
+
+Services are saved in `~/.config/acct/services.toml`. A service with the same name as a built-in one replaces it, and `disabled = true` hides a service.
+
+For several accounts, set `list` in `~/.config/acct/services.toml` to a shell command that prints one account per line as tab-separated name, detail, state (`active`, `ok`, `login`, or empty), and kind.
+
+Commands get `$ACCOUNT`, `$DETAIL`, and `$KIND`. `switch` is the command for an account that is already logged in. See `src/services.toml` for examples.
