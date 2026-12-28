@@ -64,9 +64,9 @@ github_accounts() {
 github_row() {
   local host login state active cmd label='ログイン済み'
   IFS=$'\t' read -r host login state active <<<"$1"
-  cmd="gh auth switch --hostname $host --user $login"
+  cmd="gh auth switch --hostname $(printf %q "$host") --user $(printf %q "$login")"
   if [ "$state" != success ]; then
-    cmd="gh auth login --hostname $host --web"
+    cmd="gh auth login --hostname $(printf %q "$host") --web"
     label='要ログイン'
   elif [ "$active" = true ]; then
     label='ログイン済み（使用中）'
