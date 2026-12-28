@@ -109,7 +109,7 @@ impl Deck {
     fn selected_key(&self) -> Option<(String, String)> {
         let rows = self.visible();
         let (g, r) = rows.get(self.cursor)?;
-        Some((g.service.name.clone(), r.account.name.clone()))
+        Some((g.service.name.clone(), r.account.id.clone()))
     }
 
     pub fn apply(&mut self, msg: Msg) {
@@ -122,15 +122,15 @@ impl Deck {
                     .into_iter()
                     .map(|mut account| {
                         let pending = group.service.needs_check(&account);
-                        let known = old
-                            .iter()
-                            .map(|r| &r.account)
-                            .find(|o| group.service.list.is_none() || o.name == account.name);
+                        let known = old.iter().map(|r| &r.account).find(|o| o.id == account.id);
                         if let (true, Some(known)) = (pending, known) {
-                            account = Account {
-                                kind: account.kind,
-                                ..known.clone()
-                            };
+                            account.state = known.state;
+                            if account.name.is_empty() {
+                                account.name = known.name.clone();
+                            }
+                            if account.detail.is_empty() {
+                                account.detail = known.detail.clone();
+                            }
                         }
                         Row { account, pending }
                     })
@@ -148,7 +148,7 @@ impl Deck {
         let found = key.and_then(|k| {
             self.visible()
                 .iter()
-                .position(|(g, r)| g.service.name == k.0 && r.account.name == k.1)
+                .position(|(g, r)| g.service.name == k.0 && r.account.id == k.1)
         });
         self.cursor = found.unwrap_or(self.cursor);
         self.clamp();
@@ -230,6 +230,7 @@ mod tests {
 
     fn account(name: &str, state: State) -> Account {
         Account {
+            id: name.into(),
             name: name.into(),
             state,
             ..Account::default()
@@ -274,6 +275,31 @@ mod tests {
             vec![account("one", State::Active), account("two", State::Active)],
         ));
         assert_eq!(d.visible()[d.cursor].0.service.name, "B");
+    }
+
+    #[test]
+    fn accounts_with_the_same_name_stay_separate() {
+        let twin = |id: &str, state| Account {
+            id: id.into(),
+            detail: id.into(),
+            ..account("same", state)
+        };
+        let mut d = deck();
+        d.apply(Msg::Listed(
+            0,
+            vec![twin("x", State::LoggedIn), twin("y", State::LoginRequired)],
+        ));
+        d.move_by(1);
+        d.apply(Msg::Listed(
+            0,
+            vec![
+                twin("w", State::Unknown),
+                twin("x", State::Unknown),
+                twin("y", State::Unknown),
+            ],
+        ));
+        let (_, row) = d.visible()[d.cursor];
+        assert_eq!(row.account, twin("y", State::LoginRequired));
     }
 
     #[test]

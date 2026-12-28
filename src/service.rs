@@ -42,6 +42,8 @@ pub enum State {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Account {
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     pub detail: String,
     pub kind: String,
@@ -174,13 +176,18 @@ fn capture(script: &str, account: &Account, timeout: Duration) -> Option<(bool, 
     }
 }
 
+fn clean(text: &str) -> String {
+    let kept: String = text.chars().filter(|c| !c.is_control()).collect();
+    kept.trim().into()
+}
+
 fn parse(listing: &str) -> Vec<Account> {
     let mut seen = HashSet::new();
     listing
         .lines()
         .filter_map(|line| {
-            let mut cols = line.split('\t').map(str::trim);
-            let mut next = || cols.next().unwrap_or_default().to_string();
+            let mut cols = line.split('\t').map(clean);
+            let mut next = || cols.next().unwrap_or_default();
             let (name, detail, state, kind) = (next(), next(), next(), next());
             let state = match state.as_str() {
                 "active" => State::Active,
@@ -188,8 +195,10 @@ fn parse(listing: &str) -> Vec<Account> {
                 "login" => State::LoginRequired,
                 _ => State::Unknown,
             };
-            let new = !name.is_empty() && seen.insert((name.clone(), detail.clone()));
+            let id = format!("{name}\t{detail}");
+            let new = !name.is_empty() && seen.insert(id.clone());
             new.then_some(Account {
+                id,
                 name,
                 detail,
                 kind,
@@ -235,11 +244,11 @@ impl Service {
         } else {
             State::LoginRequired
         };
-        let line = out.lines().next().unwrap_or_default().trim();
+        let line = clean(out.lines().next().unwrap_or_default());
         if self.list.is_none() {
-            account.name = if ok { line.into() } else { String::new() };
+            account.name = if ok { line } else { String::new() };
         } else if !line.is_empty() {
-            account.detail = line.into();
+            account.detail = line;
         }
         account
     }
@@ -290,6 +299,17 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].state, got[0].kind.as_str()), (State::Active, "k"));
         assert_eq!(got[1].state, State::Unknown);
+    }
+
+    #[test]
+    fn control_characters_never_reach_the_terminal() {
+        let got = parse("a\u{1b}]0;x\u{7}\td\u{1b}[2J\n");
+        assert_eq!(
+            (got[0].name.as_str(), got[0].detail.as_str()),
+            ("a]0;x", "d[2J")
+        );
+        let one = service("x", None, Some("printf 'me\\033[2J'")).checked(Account::default());
+        assert_eq!(one.name, "me[2J");
     }
 
     #[test]
