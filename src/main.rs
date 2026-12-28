@@ -189,7 +189,7 @@ fn print_accounts() -> Result<()> {
                 let state = state_text(a.state);
                 let method = group.service.method(a);
                 println!(
-                    "{}\t{name}\t{}\t{method}\t{state}",
+                    "{}\t{name}\t{}\t{state}\t{method}",
                     group.service.name, a.detail
                 );
             }

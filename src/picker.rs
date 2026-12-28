@@ -21,6 +21,8 @@ const HIGHLIGHT: Style = Style::new().add_modifier(Modifier::REVERSED);
 const DIM: Style = Style::new().fg(Color::DarkGray);
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const MIN_ROWS: usize = 12;
+const STATE_WIDTH: usize = 16;
+const METHOD_WIDTH: usize = 20;
 
 const ADD: &str = "+ Add account";
 
@@ -252,10 +254,6 @@ fn draw(f: &mut Frame, deck: &Deck, state: &mut ListState, spinner: &'static str
         widest.unwrap_or(0).clamp(1, max)
     };
     let (names, details) = (width(|a| &a.name, 36), width(|a| &a.detail, 40));
-    let methods = rows
-        .iter()
-        .map(|(g, r)| g.service.method(&r.account).width());
-    let methods = methods.max().unwrap_or(0).clamp(1, 20);
     let services = rows.iter().map(|(g, _)| g.service.name.width()).max();
     let services = services.unwrap_or(0);
     let mut lines: Vec<Line> = rows
@@ -269,17 +267,20 @@ fn draw(f: &mut Frame, deck: &Deck, state: &mut ListState, spinner: &'static str
                 State::Active => Color::Green,
             };
             let state = match (r.pending, a.state) {
-                (true, State::Unknown) => Span::styled(spinner, DIM),
-                (true, s) => Span::styled(format!("{} {spinner}", state_text(s)), DIM),
-                (false, s) => Span::styled(state_text(s), Style::new().fg(color)),
+                (true, State::Unknown) => Span::styled(pad(spinner, STATE_WIDTH), DIM),
+                (true, s) => {
+                    let text = format!("{} {spinner}", state_text(s));
+                    Span::styled(pad(&text, STATE_WIDTH), DIM)
+                }
+                (false, s) => Span::styled(pad(state_text(s), STATE_WIDTH), Style::new().fg(color)),
             };
             let name = if a.name.is_empty() { "-" } else { &a.name };
             Line::from(vec![
                 Span::styled(pad(&g.service.name, services), Style::new().fg(Color::Cyan)),
                 Span::raw(pad(name, names)),
                 Span::styled(pad(&a.detail, details), DIM),
-                Span::raw(pad(g.service.method(a), methods)),
                 state,
+                Span::raw(pad(g.service.method(a), METHOD_WIDTH)),
             ])
         })
         .collect();
